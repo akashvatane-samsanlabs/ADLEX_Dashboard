@@ -453,19 +453,6 @@ app.post('/api/register', authenticateToken, requireSuperAdminOrAdmin, async (re
   }
 });
 
-// Fetch all users (with supervisor name join)
-// app.get('/api/users', authenticateToken, requireSuperAdminOrAdmin, async (req, res) => {
-//   try {
-//     const [rows] = await db.execute(`
-//       SELECT u.*, s.first_name as supervisor_first_name, s.last_name as supervisor_last_name 
-//       FROM users u 
-//       LEFT JOIN supervisors s ON u.supervisor_id = s.supervisor_id
-//     `);
-//     res.json(rows);
-//   } catch (err) {
-//     res.status(500).json({ error: err.message });
-//   }
-// });
 app.get('/api/users', authenticateToken, requireSuperAdminOrAdmin, async (req, res) => {
   const { role, username } = req.user;
   try {
@@ -673,26 +660,6 @@ app.get('/api/device-user/:tb_device_id', async (req, res) => {
 });
 
 
-// ---------------- SUPERVISORS ENDPOINTS -------------------
-// Register supervisor
-// app.post('/api/register-supervisor', authenticateToken, requireSuperAdminOrAdmin, async (req, res) => {
-//   const { supervisor_id, first_name, last_name, email, phone, password } = req.body;
-//   try {
-//     // Hash password with bcrypt (salt rounds = 10)
-//     const hashedPassword = await hashPassword(password);
-//     await db.execute(
-//       'INSERT INTO users_login (username, password, role) VALUES (?, ?, ?)',
-//       [supervisor_id, hashedPassword, 'supervisor']
-//     );
-//     await db.execute(
-//       'INSERT INTO supervisors (supervisor_id, first_name, last_name, email, phone) VALUES (?, ?, ?, ?, ?)',
-//       [supervisor_id, first_name, last_name, email, phone]
-//     );
-//     res.json({ success: true });
-//   } catch (err) {
-//     res.status(500).json({ error: err.message });
-//   }
-// });
 // Register supervisor after adding superadmin
 app.post('/api/register-supervisor', authenticateToken, requireSuperAdminOrAdmin, async (req, res) => {
   const { supervisor_id, first_name, last_name, email, phone, password } = req.body;
@@ -747,38 +714,6 @@ app.get('/api/supervisors', authenticateToken, requireSuperAdminOrAdmin, async (
   }
 });
 
-// Supervisor summary: supervisor_id, name, contact, assigned_users, assigned_devices
-// app.get('/api/supervisors-summary', async (req, res) => {
-//   try {
-//     const [supervisors] = await db.execute('SELECT * FROM supervisors');
-//     const summary = await Promise.all(supervisors.map(async (sup) => {
-//       const [userRows] = await db.execute('SELECT id FROM users WHERE supervisor_id = ?', [sup.supervisor_id]);
-//       const assigned_users = userRows.length;
-//       const userIds = userRows.map(u => u.id);
-//       let assigned_devices = 0;
-//       if (userIds.length > 0) {
-//         const placeholders = userIds.map(() => '?').join(',');
-//         const [deviceRows] = await db.execute(
-//           `SELECT COUNT(*) as cnt FROM user_devices WHERE user_id IN (${placeholders})`,
-//           userIds
-//         );
-//         assigned_devices = deviceRows[0].cnt;
-//       } else {
-//         assigned_devices = 0;
-//       }
-//       return {
-//         supervisor_id: sup.supervisor_id,
-//         name: `${sup.first_name || ''} ${sup.last_name || ''}`.trim(),
-//         contact: `${sup.email || ''}${sup.phone ? ' / ' + sup.phone : ''}`.trim(),
-//         assigned_users,
-//         assigned_devices
-//       };
-//     }));
-//     res.json(summary);
-//   } catch (err) {
-//     res.status(500).json({ error: err.message });
-//   }
-// });
 app.get('/api/supervisors-summary', authenticateToken, requireSuperAdminOrAdmin, async (req, res) => {
   const { role, username } = req.user;
   try {
@@ -1104,28 +1039,38 @@ app.post('/api/device/:tb_device_id/sync-telemetry', async (req, res) => {
       { headers: { Authorization: `Bearer ${tbToken}` } }
     );
     const tbData = response.data;
-    console.log('ThingsBoard response:', JSON.stringify(tbData, null, 2));
+    // console.log('ThingsBoard response:', JSON.stringify(tbData, null, 2));
 
-    // Step 2: Prepare telemetry object
-    const telemetry = {};
-    telemetryKeys.forEach(key => {
-      if (!tbData[key]) {
-        console.warn(`Key ${key} not found in ThingsBoard response for device ${tb_device_id}`);
-      }
-      telemetry[key] = (tbData[key] && tbData[key][0] && tbData[key][0].value != null)
-        ? tbData[key][0].value
-        : null;
-    });
+  // Step 2: Prepare telemetry object
+  const telemetry = {};
+  telemetryKeys.forEach(key => {
+    if (!tbData[key]) {
+      console.warn(`Key ${key} not found in ThingsBoard response for device ${tb_device_id}`);
+    }
+    telemetry[key] = (tbData[key] && tbData[key][0] && tbData[key][0].value != null)
+      ? tbData[key][0].value
+      : null;
+  });
 
-    // Step 3: Upsert telemetry into database
+  // Determine if TB returned any actual values (avoid saving duplicates/empties)
+  const hasAnyTelemetryValue = telemetryKeys.some(k => telemetry[k] !== null && telemetry[k] !== undefined && telemetry[k] !== '');
+
+  // Step 3: Upsert telemetry into database (skip if no data from ThingsBoard)
+  let wroteToDb = false;
+  if (hasAnyTelemetryValue) {
     const columns = ['tb_device_id', ...telemetryKeys];
     const values = [tb_device_id, ...telemetryKeys.map(k => telemetry[k])];
-    const updateClause = telemetryKeys.map(k => `${k} = VALUES(${k})`).join(', ');
+    // Do not overwrite existing values with NULLs
+    const updateClause = telemetryKeys.map(k => `${k} = IFNULL(VALUES(${k}), ${k})`).join(', ');
     await db.execute(
       `INSERT INTO telemetry_device (${columns.join(', ')}) VALUES (${columns.map(_ => '?').join(', ')})
        ON DUPLICATE KEY UPDATE ${updateClause}`,
       values
     );
+    wroteToDb = true;
+  } else {
+    console.log(`ℹ️ Skipping DB write for ${tb_device_id}: no telemetry values returned by ThingsBoard.`);
+  }
 
     // Step 4: Fetch username mapped to this device
     const [userRows] = await db.execute(`
@@ -1149,17 +1094,18 @@ app.post('/api/device/:tb_device_id/sync-telemetry', async (req, res) => {
       tb_device_id,
       ...telemetry,
       log_time, // <-- include this in the response
-      active: isActive // <-- always include real-time active status
+      active: isActive, // <-- always include real-time active status
+      wroteToDb
     });
     
     // Debug logging for response
-    console.log(`📤 DEBUG: Sending response to frontend for device ${tb_device_id}:`);
-    console.log(`  active status in response:`, isActive);
-    console.log(`  active status type:`, typeof isActive);
-    console.log(`  active === true:`, isActive === true);
-    console.log(`  active === false:`, isActive === false);
-    console.log(`  active == true:`, isActive == true);
-    console.log(`  active == false:`, isActive == false);
+    // console.log(`📤 DEBUG: Sending response to frontend for device ${tb_device_id}:`);
+    // console.log(`  active status in response:`, isActive);
+    // console.log(`  active status type:`, typeof isActive);
+    // console.log(`  active === true:`, isActive === true);
+    // console.log(`  active === false:`, isActive === false);
+    // console.log(`  active == true:`, isActive == true);
+    // console.log(`  active == false:`, isActive == false);
 
   } catch (err) {
     console.error('Telemetry sync error:', err.message);
@@ -1382,6 +1328,291 @@ const fetchAndSaveTelemetry = async () => {
       }
     });
 
+// ---------------- THINGSBOARD WEBSOCKET TELEMETRY BRIDGE -------------------
+(function initThingsBoardWebSocketBridge() {
+  // Lazily require ws to avoid breaking environments where it's not installed yet
+  let WebSocket;
+  try {
+    WebSocket = require('ws');
+  } catch (err) {
+    console.warn('⚠️ "ws" package not installed. Skipping ThingsBoard WebSocket bridge.');
+    console.warn('   Install with: npm i ws');
+    return;
+  }
+
+  const MAX_BACKOFF_MS = 30000;
+  let ws = null;
+  let reconnectAttempt = 0;
+
+  async function fetchAllDeviceInfosForWs() {
+    const token = await getThingsBoardToken();
+    const resp = await axios.get(
+      `${TB_BASE_URL}/api/deviceInfos/all?pageSize=1000&page=0`,
+      { headers: { 'X-Authorization': `Bearer ${token}` } }
+    );
+    const devices = resp.data?.data || [];
+    // Keep consistency with REST filtering used elsewhere (only devices with 'lift' in name)
+    return devices.filter(d => (d?.name || '').toLowerCase().includes('lift'));
+  }
+
+  async function fetchDeviceTelemetryKeys(deviceId) {
+    const token = await getThingsBoardToken();
+    const url = `${TB_BASE_URL}/api/plugins/telemetry/DEVICE/${deviceId}/keys/timeseries`;
+    const resp = await axios.get(url, {
+      headers: { 'X-Authorization': `Bearer ${token}` }
+    });
+    return Array.isArray(resp.data) ? resp.data : [];
+  }
+
+  function scheduleReconnect() {
+    if (ws) {
+      try { ws.terminate(); } catch (_) {}
+      ws = null;
+    }
+    reconnectAttempt++;
+    const backoff = Math.min(MAX_BACKOFF_MS, Math.pow(2, reconnectAttempt) * 1000);
+    console.log(`⏳ TB WS reconnect in ${Math.round(backoff / 1000)}s...`);
+    setTimeout(connectWebSocket, backoff);
+  }
+
+  async function connectWebSocket() {
+    try {
+      const token = await getThingsBoardToken();
+      const wsUrl = `${TB_BASE_URL.replace('https', 'wss')}/api/ws/plugins/telemetry?token=${encodeURIComponent(token)}`;
+      console.log('🔌 Connecting to ThingsBoard WebSocket...');
+      ws = new WebSocket(wsUrl);
+
+      // Map subscription id -> deviceId for routing incoming messages
+      const subIdToDeviceId = new Map();
+
+      // Whitelist of columns allowed in telemetry_device (from schema)
+      const TELEMETRY_DEVICE_COLUMNS = new Set([
+        'Location','MacAddress','SerialNum','Status','TotalDistanceTravelled','AlarmActive','DeviceId','ERR','CFL','POS','SPD','VBUS','CUR','ID','CSQ','LAT','LNG','TWTIME','TWCOUNT','DIRCHG','DIRCNT','TRVTIME','DOORA','DOORB','RDTIME','STPCNT','RPM'
+      ]);
+      const backtick = (id) => `\`${id}\``;
+
+      ws.on('open', async () => {
+        console.log('🟢 ThingsBoard WebSocket connected');
+        reconnectAttempt = 0;
+        try {
+          const devices = await fetchAllDeviceInfosForWs();
+          let cmdId = 1;
+          const tsSubCmds = [];
+
+          for (const d of devices) {
+            const deviceId = d?.id?.id;
+            if (!deviceId) continue;
+            let keys = [];
+            try {
+              keys = await fetchDeviceTelemetryKeys(deviceId);
+            } catch (e) {
+              console.warn(`⚠️ Failed to fetch keys for device ${deviceId}: ${e.message}`);
+            }
+            const cmd = {
+              entityType: 'DEVICE',
+              entityId: deviceId,
+              scope: 'LATEST_TELEMETRY',
+              cmdId: cmdId,
+            };
+            if (Array.isArray(keys) && keys.length) {
+              cmd.keys = keys.join(',');
+            }
+            tsSubCmds.push(cmd);
+            subIdToDeviceId.set(cmdId, deviceId);
+            cmdId++;
+          }
+
+          if (!tsSubCmds.length) {
+            console.log('ℹ️ No devices to subscribe for telemetry.');
+            return;
+          }
+
+          const subscriptionCmd = { tsSubCmds, historyCmds: [], attrSubCmds: [] };
+          ws.send(JSON.stringify(subscriptionCmd));
+          console.log(`📡 Subscribed to latest telemetry for ${tsSubCmds.length} devices`);
+        } catch (err) {
+          console.error('❌ Error during TB WS subscription setup:', err.message);
+        }
+      });
+
+      ws.on('message', async (msg) => {
+        try {
+          const data = JSON.parse(msg.toString());
+          // Two common TB WS payload patterns:
+          // 1) { subscriptionId, data: { key: [[ts, value], ...] } }
+          // 2) { data: { DEVICE_ID: { key: [{ts, value}, ...] } } }
+
+          // Helper to extract latest timestamp and values by key
+          const extractLatestFromKeysObj = (keysObj) => {
+            let latestTs = null;
+            const valuesByKey = {};
+            for (const key of Object.keys(keysObj)) {
+              const series = keysObj[key];
+              if (!Array.isArray(series) || series.length === 0) continue;
+              // Support either [[ts, value]] or [{ts, value}] variants
+              const first = series[0];
+              const ts = Array.isArray(first) ? first[0] : first?.ts;
+              const value = Array.isArray(first) ? first[1] : first?.value;
+              if (ts == null) continue;
+              if (latestTs == null || ts > latestTs) latestTs = ts;
+              valuesByKey[key] = value;
+            }
+            return { latestTs, valuesByKey };
+          };
+
+          const maybeInsertDeviceLog = async (deviceId, keysObj) => {
+            const { latestTs, valuesByKey } = extractLatestFromKeysObj(keysObj);
+            if (!latestTs) return; // nothing timestamped
+
+            // Fetch latest stored timestamp
+            const [rows] = await db.execute(
+              'SELECT MAX(log_time) AS latest FROM device_logs WHERE tb_device_id = ?',[deviceId]
+            );
+            const last = rows && rows[0] && rows[0].latest ? new Date(rows[0].latest).getTime() : null;
+            if (last && latestTs <= last) return; // not newer
+
+            // Map incoming values to device_logs columns
+            const cur = valuesByKey.CUR ?? null;
+            const vbus = valuesByKey.VBUS ?? null;
+            const spd = valuesByKey.SPD ?? null;
+            const rpm = valuesByKey.RPM ?? null;
+            const pos = valuesByKey.POS ?? null;
+            const deviceIdKey = valuesByKey.DeviceId ?? null;
+            const idKey = valuesByKey.Id ?? null;
+            const csq = valuesByKey.CSQ ?? null;
+
+            // Format ts (ms) to MySQL DATETIME string 'YYYY-MM-DD HH:MM:SS'
+            const d = new Date(latestTs);
+            const pad = (n) => String(n).padStart(2, '0');
+            const logTime = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+
+            try {
+              await db.execute(
+                `INSERT INTO device_logs (tb_device_id, log_time, CUR, VBUS, SPD, RPM, POS, DeviceId, Id, CSQ)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                [deviceId, logTime, cur, vbus, spd, rpm, pos, deviceIdKey, idKey, csq]
+              );
+              console.log(`📝 device_logs insert for ${deviceId} at ${logTime}`);
+            } catch (e) {
+              // Ignore duplicate PK (same ts) and log others
+              if (e && e.code !== 'ER_DUP_ENTRY') {
+                console.error('❌ device_logs insert error:', e.message);
+              }
+            }
+          };
+
+          // Case 1: subscription-scoped data
+          if (data && data.subscriptionId && data.data && typeof data.data === 'object') {
+            const deviceId = subIdToDeviceId.get(data.subscriptionId);
+            if (!deviceId) return;
+            const keysObj = data.data;
+            const presentKeys = Object.keys(keysObj);
+            // filter to known columns only
+            const filteredKeys = presentKeys.filter(k => TELEMETRY_DEVICE_COLUMNS.has(k));
+            const values = [];
+
+            for (const key of filteredKeys) {
+              const series = keysObj[key];
+              // Handle [[ts, value]] or [{ts,value}]
+              const point = Array.isArray(series) && series.length ? series[0] : null;
+              const value = Array.isArray(point) ? point[1] : point?.value;
+              if (value === null || value === undefined || value === '') continue;
+              values.push(value);
+            }
+
+            if (filteredKeys.length && values.length) {
+              const columns = ['tb_device_id', ...filteredKeys];
+              const insertValues = [deviceId, ...values];
+              const placeholders = columns.map(() => '?').join(', ');
+              const updateClause = filteredKeys
+                .map(k => `${backtick(k)} = IFNULL(VALUES(${backtick(k)}), ${backtick(k)})`)
+                .join(', ');
+              try {
+                await db.execute(
+                  `INSERT INTO telemetry_device (${columns.map(backtick).join(', ')}) VALUES (${placeholders})
+                   ON DUPLICATE KEY UPDATE ${updateClause}`,
+                  insertValues
+                );
+                console.log(`⚡ WS upsert for device ${deviceId}: ${filteredKeys.length} keys`);
+              } catch (e) {
+                console.error('❌ DB upsert error (WS case 1):', e.message);
+              }
+            }
+            // Also write to device_logs only when new timestamp
+            try { await maybeInsertDeviceLog(deviceId, keysObj); } catch (_) {}
+            return;
+          }
+
+          // Case 2: deviceId-scoped map
+          if (data && data.data && typeof data.data === 'object') {
+            for (const deviceId of Object.keys(data.data)) {
+              const keysObj = data.data[deviceId];
+              const presentKeys = Object.keys(keysObj || {});
+              if (!presentKeys.length) continue;
+
+              // filter to known columns only
+              const filteredKeys = presentKeys.filter(k => TELEMETRY_DEVICE_COLUMNS.has(k));
+              if (!filteredKeys.length) {
+                // still handle device_logs below for ts only
+                try { await maybeInsertDeviceLog(deviceId, keysObj); } catch (_) {}
+                continue;
+              }
+
+              const values = [];
+              for (const key of filteredKeys) {
+                const series = keysObj[key];
+                const point = Array.isArray(series) && series.length ? series[0] : null;
+                const value = Array.isArray(point) ? point[1] : point?.value;
+                values.push(value == null ? null : value);
+              }
+
+              // Skip if all nulls
+              if (values.every(v => v == null || v === '')) continue;
+
+              const columns = ['tb_device_id', ...filteredKeys];
+              const insertValues = [deviceId, ...values];
+              const placeholders = columns.map(() => '?').join(', ');
+              const updateClause = filteredKeys
+                .map(k => `${backtick(k)} = IFNULL(VALUES(${backtick(k)}), ${backtick(k)})`)
+                .join(', ');
+              try {
+                await db.execute(
+                  `INSERT INTO telemetry_device (${columns.map(backtick).join(', ')}) VALUES (${placeholders})
+                   ON DUPLICATE KEY UPDATE ${updateClause}`,
+                  insertValues
+                );
+                console.log(`⚡ WS upsert for device ${deviceId}: ${filteredKeys.length} keys`);
+              } catch (e) {
+                console.error('❌ DB upsert error (WS case 2):', e.message);
+              }
+
+              // Also write to device_logs only when new timestamp
+              try { await maybeInsertDeviceLog(deviceId, keysObj); } catch (_) {}
+            }
+          }
+        } catch (err) {
+          console.error('⚠️ TB WS message parse error:', err.message);
+        }
+      });
+
+      ws.on('close', () => {
+        console.warn('🔴 ThingsBoard WebSocket closed');
+        scheduleReconnect();
+      });
+
+      ws.on('error', (err) => {
+        console.error('❌ ThingsBoard WebSocket error:', err.message);
+      });
+    } catch (err) {
+      console.error('❌ Failed to establish ThingsBoard WebSocket:', err.message);
+      scheduleReconnect();
+    }
+  }
+
+  // Kick off the connection in background
+  connectWebSocket();
+})();
+
     // Now, loop through your DB devices (not deviceInfos)
     let anyActive = false;
     let savedAt = null;
@@ -1400,11 +1631,11 @@ const fetchAndSaveTelemetry = async () => {
         { headers: { 'X-Authorization': `Bearer ${token}` } }
       );
 
-      const data = telemetryKeys.map(k => telemetryRes.data?.[k]?.[0]?.value ?? null);
-      await db.execute(
-        `INSERT INTO device_logs (tb_device_id,DeviceId, CUR, VBUS, SPD, RPM, POS) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [tb_device_id, DeviceId, ...data]
-      );
+      // const data = telemetryKeys.map(k => telemetryRes.data?.[k]?.[0]?.value ?? null);
+      // await db.execute(
+      //   `INSERT INTO device_logs (tb_device_id,DeviceId, CUR, VBUS, SPD, RPM, POS) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      //   [tb_device_id, DeviceId, ...data]
+      // );
       anyActive = true;
       savedAt = new Date().toLocaleTimeString();
       savedId = tb_device_id;
@@ -1428,7 +1659,7 @@ setInterval(() => {
   } else {
     console.log('⏸️ Auto-saving paused');
   }
-}, 60 * 1000);
+}, 20*1000);
 
 // 3. API: Get latest data for all devices
 app.get('/api/logs/latest', async (req, res) => {
@@ -2407,48 +2638,6 @@ app.put('/api/supervisors/:id/update', authenticateToken, requireSuperAdminOrAdm
     }
   }
 });
-
-/**
- * Get system statistics (superadmin only)
- * GET /api/system-stats
- */
-
-// app.get('/api/admin-stats', authenticateToken, requireSuperAdmin, async (req, res) => {
-//   try {
-//     const [adminCount] = await db.execute('SELECT COUNT(*) as count FROM admins');
-    
-//     res.json({ 
-//       success: true, 
-//       stats: {
-//         totalAdmins: adminCount[0].count
-//       }
-//     });
-//   } catch (error) {
-//     console.error('Error fetching admin stats:', error);
-//     res.status(500).json({ success: false, message: 'Failed to fetch admin statistics' });
-//   }
-// });
-// app.get('/api/system-stats', authenticateToken, requireSuperAdmin, async (req, res) => {
-//   try {
-//     const [userCount] = await db.execute('SELECT COUNT(*) as count FROM users');
-//     // const [adminCount] = await db.execute('SELECT COUNT(*) as count FROM users_login WHERE role = "admin"');
-//     const [adminCount] = await db.execute('SELECT COUNT(*) as count FROM admins');
-//     const [supervisorCount] = await db.execute('SELECT COUNT(*) as count FROM users_login WHERE role = "supervisor"');
-//     const [deviceCount] = await db.execute('SELECT COUNT(*) as count FROM devices');
-//     const [activeDeviceCount] = await db.execute('SELECT COUNT(*) as count FROM telemetry_device WHERE active = 1');
-    
-//     res.json({
-//       totalUsers: userCount[0].count,
-//       totalAdmins: adminCount[0].count,
-//       totalSupervisors: supervisorCount[0].count,
-//       totalDevices: deviceCount[0].count,
-//       activeDevices: activeDeviceCount[0].count
-//     });
-//   } catch (err) {
-//     res.status(500).json({ error: err.message });
-//   }
-// });
-
 
 
 // Helpers for password reset

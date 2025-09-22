@@ -39,9 +39,6 @@
           <button class="device-tab" id="tabMode">Control Data</button> 
         </div>
       </section>
-      <!-- <div class="device-map">
-        <iframe src="https://maps.google.com/maps?q=Samsan%20Technische%20Labs%20Pvt%20Ltd%20(Kothrud)&t=&z=15&ie=UTF8&iwloc=&output=embed"></iframe>
-      </div> -->
       <div id="map" style="width:100%; height:250px; margin-top:20px;"></div>
       <div class="stats-grid">
         <div class="stat-item"><div class="stat-icon">🔁</div><div class="stat-label">Direction Count</div><div class="stat-value" id="stat-DirCount">-</div></div>
@@ -60,6 +57,18 @@
     </div>
     
     <script>
+      let googleMapsLoaded = false;
+    let deviceData = null;
+    
+    function initGoogleMaps() {
+      console.log("✅ Google Maps JS API loaded");
+      googleMapsLoaded = true;
+      // Render map if device data is already available
+      if (deviceData) {
+        renderMapFromTelemetry(deviceData);
+      }
+    }
+
     // Get deviceId from URL (declare only once at the top)
     const urlParams = new URLSearchParams(window.location.search);
     const deviceId = urlParams.get('deviceId');
@@ -67,36 +76,48 @@
     document.getElementById('deviceUser').textContent = username;
     
     async function renderMapFromTelemetry(telemetry) {
-      // Convert coordinates safely
-      const lat = parseFloat(telemetry.LAT );
-      const lng = parseFloat(telemetry.LNG );
-    
-      const mapContainer = document.getElementById('map');
-    
-      if (!lat || !lng || isNaN(lat) || isNaN(lng)) {
-        mapContainer.innerHTML = 'Location not available';
-        return;
-      }
-    
-      // Clear any previous message
-      mapContainer.innerHTML = ''; // ensures map renders again if needed
-    
-      // Await in case you want to prepare or load something else in future
-      await new Promise(resolve => setTimeout(resolve, 0)); // placeholder await
-    
-      const map = new google.maps.Map(mapContainer, {
-        center: { lat, lng },
-        zoom: 15
-      });
-    
-      new google.maps.Marker({
-        position: { lat, lng },
-        map: map,
-        title: 'Device Location'
-      });
-    }
-    
-    // --- Optimized and cleaned up script for telemetry and status loading ---
+  const mapContainer = document.getElementById('map');
+
+  const lat = parseFloat(telemetry?.LAT);
+  const lng = parseFloat(telemetry?.LNG);
+
+  const invalidCoords = isNaN(lat) || isNaN(lng);
+
+  if (invalidCoords) {
+    console.warn("Coordinates not found in ThingsBoard telemetry:", telemetry);
+    mapContainer.innerHTML = `
+      <div style="
+        display:flex;
+        justify-content:center;
+        align-items:center;
+        width:100%;
+        height:250px;
+        background:#f9f9f9;
+        color:#333;
+        font-size:16px;
+        border:1px solid #ccc;
+        border-radius:6px;
+        text-align:center;">
+        ⚠️ Location not available
+      </div>`;
+    return;
+  }
+
+  // Clear old content but keep the map div
+  mapContainer.innerHTML = '';
+  console.log("Rendering map with coords:", lat, lng);
+
+  const map = new google.maps.Map(mapContainer, {
+    center: { lat, lng },
+    zoom: 15
+  });
+
+  new google.maps.Marker({
+    position: { lat, lng },
+    map: map,
+    title: 'Device Location'
+  });
+}
 
 
 
@@ -106,6 +127,10 @@
         const res = await fetch(`/api/device/${tb_device_id}/sync-telemetry`, { method: 'POST', headers: { 'x-user-role': 'admin' } });
         if (!res.ok) throw new Error('Failed to sync telemetry');
         const device = await res.json();
+        
+        // Store device data for map rendering
+        deviceData = device;
+        
         document.getElementById('deviceIdValue').textContent = device.DeviceId || '-';
         document.getElementById('deviceMac').textContent = device.MacAddress || '-';
         document.getElementById('deviceSerial').textContent = device.SerialNum || '-';
@@ -113,14 +138,14 @@
         document.getElementById('deviceStatus').textContent = device.active === true ? 'Active' : 'Inactive';
         
         // Debug logging for active status
-        console.log(`🔍 DEBUG: Frontend received device data:`);
-        console.log(`  device.active value:`, device.active);
-        console.log(`  device.active type:`, typeof device.active);
-        console.log(`  device.active === true:`, device.active === true);
-        console.log(`  device.active === false:`, device.active === false);
-        console.log(`  device.active == true:`, device.active == true);
-        console.log(`  device.active == false:`, device.active == false);
-        console.log(`  Final status text:`, device.active === true ? 'Active' : 'Inactive');
+         // console.log(`🔍 DEBUG: Frontend received device data:`);
+         // console.log(`  device.active value:`, device.active);
+          //console.log(`  device.active type:`, typeof device.active);
+          //console.log(`  device.active === true:`, device.active === true);
+         // console.log(`  device.active === false:`, device.active === false);
+          //console.log(`  device.active == true:`, device.active == true);
+          //console.log(`  device.active == false:`, device.active == false);
+          //console.log(`  Final status text:`, device.active === true ? 'Active' : 'Inactive');
         // Last upload time
         if (device.log_time) {
           const t = new Date(device.log_time);
@@ -142,6 +167,11 @@
         document.getElementById('stat-DoorAStatus').textContent = device.DOORA || 'NA';
         document.getElementById('stat-DoorBStatus').textContent = device.DOORB || 'NA';
         document.getElementById('stat-EmergencyAlarm').textContent = device.ERR || 'NA';
+        
+        // Render map if Google Maps is already loaded, otherwise it will render when Maps loads
+        if (googleMapsLoaded) {
+          renderMapFromTelemetry(device);
+        }
         // ... add more fields as needed ...
       } catch (e) {
         console.error('Error loading device and telemetry:', e);
@@ -191,124 +221,6 @@
   ];
     
     document.getElementById("deviceUser").textContent = username || 'NA';
-    
-
-
-    
-    // Handle Sync button click
-    // Render telemetry data into device card and stats cards
-    // async function renderTelemetryToUI(telemetry) {
-    //   try {
-    //     // Device Card
-    //     //document.getElementById('deviceUser').textContent = telemetry.username || 'NA'; 
-    //     //document.getElementById('deviceName').textContent = telemetry.DeviceName || 'NA';
-    //     //document.getElementById('deviceStatus').textContent = dev.active===true?'Active':'Inactive';
-    //     document.getElementById('deviceIdValue').textContent = telemetry.ID || telemetry.DeviceId || 'NA';
-    //     document.getElementById('deviceMac').textContent = telemetry.MacAddress || 'NA';
-    //     document.getElementById('deviceSerial').textContent = telemetry.SerialNum || 'NA';
-    //     document.getElementById('deviceLocation').textContent = telemetry.Location || 'NA';
-    //     // Status is now set globally
-    //     //document.getElementById('deviceStatus').textContent = deviceActiveStatus;
-    //     // Show only time for log_time
-    //     if (telemetry.log_time) {
-    //       const t = new Date(telemetry.log_time);
-    //       const timeStr = t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    //       document.getElementById('deviceLastUpload').textContent = timeStr;
-    //     } else {
-    //       document.getElementById('deviceLastUpload').textContent = 'NA';
-    //     }
-    //     // Stats cards
-    //     document.getElementById('stat-DirCount').textContent = telemetry.DIRCNT || 'NA';
-    //     //document.getElementById('stat-TotalDistanceTravelled').textContent = telemetry.TotalDistanceTravelled || 'NA';
-    //     document.getElementById('stat-DirChangeCount').textContent = telemetry.DIRCHG || 'NA';
-    //     document.getElementById('stat-TotalWorkCount').textContent = telemetry.TWCOUNT || 'NA';
-    //     document.getElementById('stat-TotalRoadTime').textContent = telemetry.RDTIME || 'NA';
-    //     document.getElementById('stat-TotalWorkTime').textContent = telemetry.TWTIME || 'NA';
-    //     document.getElementById('stat-TotalTravelTime').textContent = telemetry.TRVTIME || 'NA';
-    //     document.getElementById('stat-TotalStopCount').textContent = telemetry.STPCNT || 'NA';
-    //     document.getElementById('stat-DoorAStatus').textContent = telemetry.DOORA || 'NA';
-    //     document.getElementById('stat-DoorBStatus').textContent = telemetry.DOORB || 'NA';
-    //     //document.getElementById('stat-LastSignalDate').textContent = telemetry.LastSignalDate || 'NA';
-    //     document.getElementById('stat-EmergencyAlarm').textContent = telemetry.ERR || 'NA';
-    //     //document.getElementById('stat-Speed').textContent = telemetry.SPD || 'NA';
-    //     //document.getElementById('stat-Rpm').textContent = telemetry.RPM || 'NA';
-    //     //document.getElementById('stat-Position').textContent = telemetry.POS || 'NA';
-    //   } catch (err) {
-    //     console.error('Error rendering telemetry:', err);
-    //     alert('Could not update UI with telemetry data.');
-    //   }
-    // }
-    
-
-    // When telemetry is fetched or synced, call this function
-    // Example usage after sync:
-    // renderTelemetryToUI(telemetry);
-
-    // Update auto-sync to fetch both telemetry and active status every minute
-    // async function autoSyncTelemetryAndStatus() {
-    //   if (!deviceId) return;
-      
-    //   // Fetch and render telemetry first
-    //   try {
-    //     const res = await fetch(`/api/device/${deviceId}/sync-telemetry`, { method: 'POST', headers: { 'x-user-role': 'admin' } });
-    //     if (!res.ok) throw new Error('Failed to sync telemetry');
-    //     const telemetry = await res.json();
-    //     renderTelemetryToUI(telemetry);
-        
-    //     // Use tb_device_id from telemetry for status check
-    //     const tbDeviceId = telemetry.tb_device_id || deviceId;
-    //     console.log(`[DEBUG] Auto-sync using tb_device_id: ${tbDeviceId} for status check`);
-        
-    //     // Fetch and set active status using correct tb_device_id
-    //     //await fetchAndSetDeviceActiveStatus(tbDeviceId);
-    //     // Fetch and render user information
-    //     await fetchAndRenderUser(tbDeviceId);
-    //   } catch (e) {
-    //     console.error('Error auto-syncing telemetry:', e.message);
-    //   }
-    // }
-    // Start auto-sync on page load and every minute
-    // window.addEventListener('DOMContentLoaded', async function() {
-    //   let tbDeviceId = deviceId; // Default to deviceId if we can't get tb_device_id
-      
-    //   // --- Comment out all /api/device-details usage ---
-    //   // (Old code commented out below for reference)
-    //   // try {
-    //   //   const res = await fetch(`/api/device-details/${deviceId}`);
-    //   //   if (res.ok) {
-    //   //     const device = await res.json();
-    //   //     tbDeviceId = device.tb_device_id || deviceId;
-    //   //     console.log(`[DEBUG] Using tb_device_id: ${tbDeviceId} for status check`);
-    //   //   }
-    //   // } catch (e) {
-    //   //   console.error('[DEBUG] Could not fetch device details:', e);
-    //   // }
-    //   // ...
-    //   // (End of /api/device-details usage)
-
-    //   // --- Fill all device info from sync-telemetry ---
-    //   async function loadDeviceAndTelemetry(tb_device_id) {
-    //     try {
-    //       const res = await fetch(`/api/device/${tb_device_id}/sync-telemetry`, { method: 'POST', headers: { 'x-user-role': 'admin' } });
-    //       if (!res.ok) throw new Error('Failed to sync telemetry');
-    //       const device = await res.json();
-    //       document.getElementById('deviceIdValue').textContent = device.DeviceId || '-';
-    //       document.getElementById('deviceMac').textContent = device.MacAddress || '-';
-    //       document.getElementById('deviceSerial').textContent = device.SerialNum || '-';
-    //       console.log('Device ID:', device.DeviceId);
-    //       document.getElementById('deviceLocation').textContent = device.Location || '-';
-    //       console.log('Device active status:', device.active);
-    //       document.getElementById('deviceStatus').textContent = device.active === true ? 'Active' : 'Inactive';
-    //       // ... fill other telemetry/stat fields as needed ...
-    //     } catch (e) {
-    //       console.error('Error loading device and telemetry:', e);
-    //     }
-    //   }
-    //   // Call this function on page load and on sync, passing the correct tb_device_id.
-      
-    //   autoSyncTelemetryAndStatus();
-    //   setInterval(autoSyncTelemetryAndStatus, 60000); // 60,000 ms = 1 minute
-    // });
 
     function navi(url) {
       const role = localStorage.getItem('userRole');
@@ -358,7 +270,11 @@
       });
     });
     </script>
-    <script src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAEkRLsky3llbZBK44ifns1l84_Wbtz8v4"></script>
+    <script
+      src="https://maps.googleapis.com/maps/api/js?key=AIzaSyAJ_46VmMUsICeCMgZyLQdnrnt1XlbGRRA&callback=initGoogleMaps&loading=async"
+      async
+      defer
+    ></script>
     <script src="js/auth.js"></script>
     <script src="js/script.js"></script>
     <!-- Add SortableJS CDN -->

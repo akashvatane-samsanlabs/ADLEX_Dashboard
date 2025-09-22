@@ -58,7 +58,8 @@
     "mysql2": "^3.14.1",
     "nodemailer": "^7.0.5",
     "pdfkit": "^0.17.1",
-    "prisma": "^6.15.0"
+    "prisma": "^6.15.0",
+    "ws": "^8.18.3"
   },
   "devDependencies": {
     "nodemon": "^3.0.1",
