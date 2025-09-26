@@ -174,8 +174,8 @@ const verifyToken = (token) => {
  * Extracts token from cookies or Authorization header
  */
 const authenticateToken = (req, res, next) => {
-  console.log(`Authenticating request to: ${req.path}`);
-  console.log('Cookies received:', req.cookies);
+  // console.log(`Authenticating request to: ${req.path}`);
+  // console.log('Cookies received:', req.cookies);
   
   // Try to get token from different sources (in order of preference)
   let token = null;
@@ -183,7 +183,7 @@ const authenticateToken = (req, res, next) => {
   // 1. First, try to get token from HTTP-only cookie (most secure)
   if (req.cookies && req.cookies.authToken) {
     token = req.cookies.authToken;
-    console.log('Token found in cookie');
+    // console.log('Token found in cookie');
   }
   // 2. Fallback to Authorization header (for API calls)
   else if (req.headers.authorization && req.headers.authorization.startsWith('Bearer ')) {
@@ -249,7 +249,7 @@ const requireRole = (...roles) => {
       });
     }
 
-    console.log(`Role check passed: ${req.user.username} (${req.user.role}) accessing ${req.path}`);
+    // console.log(`Role check passed: ${req.user.username} (${req.user.role}) accessing ${req.path}`);
     next();
   };
 };
@@ -325,7 +325,7 @@ app.post('/api/login', async (req, res) => {
 
     // Start background device sync (no await)
     axios.post(
-      'http://localhost:3000/api/sync-thingsboard-devices',
+      'http://localhost:3001/api/sync-thingsboard-devices',
       {},
       { headers: { 'Content-Type': 'application/json' } }
     )
@@ -584,12 +584,68 @@ app.post('/api/assign-device',  authenticateToken, requireSuperAdminOrAdmin, asy
     await connection.commit();
     connection.release();
     
+    // Trigger device synchronization for the newly assigned device
+    setTimeout(async () => {
+      try {
+        console.log(`🔄 Triggering device sync for newly assigned device: ${tb_device_id}`);
+        await handleDeviceSync(tb_device_id);
+      } catch (err) {
+        console.error(`❌ Error syncing newly assigned device ${tb_device_id}:`, err.message);
+      }
+    }, 1000); // 1 second delay to ensure transaction is committed
+    
     res.json({ success: true });
   } catch (err) {
     // Rollback transaction on error
     await connection.rollback();
     connection.release();
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Manual device synchronization endpoint
+app.post('/api/device/:tb_device_id/sync', authenticateToken, requireSuperAdminOrAdmin, async (req, res) => {
+  const { tb_device_id } = req.params;
+  
+  try {
+    console.log(`🔄 Manual sync requested for device: ${tb_device_id}`);
+    
+    // Trigger device synchronization
+    await handleDeviceSync(tb_device_id);
+    
+    res.json({ 
+      success: true, 
+      message: `Device synchronization completed for ${tb_device_id}`,
+      timestamp: new Date().toISOString()
+    });
+  } catch (err) {
+    console.error(`❌ Manual sync failed for device ${tb_device_id}:`, err.message);
+    res.status(500).json({ 
+      error: 'Device synchronization failed', 
+      details: err.message 
+    });
+  }
+});
+
+// Sync all devices endpoint (admin only)
+app.post('/api/sync-all-devices', authenticateToken, requireSuperAdminOrAdmin, async (req, res) => {
+  try {
+    console.log('🔄 Manual sync all devices requested');
+    
+    // Trigger synchronization for all devices
+    await syncAllDevices();
+    
+    res.json({ 
+      success: true, 
+      message: 'All devices synchronization completed',
+      timestamp: new Date().toISOString()
+    });
+  } catch (err) {
+    console.error('❌ Manual sync all devices failed:', err.message);
+    res.status(500).json({ 
+      error: 'All devices synchronization failed', 
+      details: err.message 
+    });
   }
 });
 
@@ -991,12 +1047,12 @@ app.post('/api/device/:tb_device_id/sync-telemetry', async (req, res) => {
     const deviceInfo = deviceInfos.find(device => device.id && device.id.id === tb_device_id);
     
     if (deviceInfo) {
-      console.log(`✅ Found device in deviceInfos:`, deviceInfo);
+      // console.log(`✅ Found device in deviceInfos:`, deviceInfo);
       deviceName = deviceInfo.name || '';
       isActive = deviceInfo.active;
-      console.log(`  Device name:`, deviceName);
-      console.log(`  Active status:`, isActive);
-      console.log(`  Active status type:`, typeof isActive);
+      // console.log(`  Device name:`, deviceName);
+      // console.log(`  Active status:`, isActive);
+      // console.log(`  Active status type:`, typeof isActive);
     } else {
       console.log(`❌ Device not found in deviceInfos list`);
       // Fallback to individual device endpoint for name only
@@ -1228,6 +1284,209 @@ app.get('/', (req, res) => {
   res.redirect('/login.html');
 });
 
+// ---------------- DEVICE SYNCHRONIZATION SYSTEM -------------------
+/**
+ * Device synchronization system to handle:
+ * Case 1: Normal operation (WebSocket active)
+ * Case 2: Server downtime gaps (fetch history from last timestamp)
+ * Case 3: New device onboarding (fetch 30 days of history)
+ */
+
+// Helper function to get the last saved timestamp for a device from device_logs table
+async function getLastSavedTimestamp(deviceId) {
+  try {
+    const [rows] = await db.execute(
+      `SELECT MAX(log_time) as lastTimestamp FROM device_logs WHERE tb_device_id = ?`,
+      [deviceId]
+    );
+    const lastTimestamp = rows[0]?.lastTimestamp;
+    return lastTimestamp ? new Date(lastTimestamp).getTime() : null;
+  } catch (err) {
+    console.error(`❌ Error getting last timestamp for device ${deviceId}:`, err.message);
+    return null;
+  }
+}
+
+// Helper function to fetch telemetry history from ThingsBoard
+async function fetchHistory(deviceId, startTs, endTs, mode = 'daily') {
+  const token = await getThingsBoardToken();
+  const telemetryKeys = [
+    'ERR', 'CFL', 'POS', 'SPD', 'RPM', 'VBUS', 'CUR', 'ID', 'CSQ', 'LAT', 'LNG',
+    'TWTIME', 'TWCOUNT', 'DIRCHG', 'DIRCNT', 'TRVTIME', 'DOORA', 'DOORB', 'RDTIME', 'STPCNT'
+  ];
+  
+  const chunkSize = mode === 'daily' ? 24 * 60 * 60 * 1000 : 6 * 60 * 60 * 1000; // 1 day or 6h
+  let totalRecords = 0;
+  
+  console.log(`📥 Fetching history for device ${deviceId} from ${new Date(startTs).toISOString()} to ${new Date(endTs).toISOString()}`);
+  
+  for (let ts = startTs; ts < endTs; ts += chunkSize) {
+    const chunkEndTs = Math.min(ts + chunkSize, endTs);
+    
+    try {
+      const url = `${TB_BASE_URL}/api/plugins/telemetry/DEVICE/${deviceId}/values/timeseries`;
+      const response = await axios.get(url, {
+        params: {
+          keys: telemetryKeys.join(','),
+          startTs: ts,
+          endTs: chunkEndTs,
+          limit: 10000
+        },
+        headers: { 'X-Authorization': `Bearer ${token}` }
+      });
+      // console.log(JSON.stringify(response.data, null, 2));
+
+      const chunkRecords = await saveTelemetryHistoryToDB(deviceId, response.data);
+      totalRecords += chunkRecords;
+      
+      // Small delay to avoid overwhelming ThingsBoard
+      await new Promise(resolve => setTimeout(resolve, 100));
+      
+    } catch (err) {
+      console.error(`❌ Error fetching chunk for device ${deviceId}:`, err.message);
+    }
+  }
+  
+  console.log(`✅ Fetched ${totalRecords} records for device ${deviceId}`);
+  return totalRecords;
+}
+
+// Helper function to save telemetry history to device_logs table
+async function saveTelemetryHistoryToDB(deviceId, tbData) {
+  let savedCount = 0;
+  
+  try {
+    // Process each telemetry key
+    for (const [key, dataPoints] of Object.entries(tbData)) {
+      if (!dataPoints || !Array.isArray(dataPoints)) continue;
+      
+      for (const point of dataPoints) {
+        if (!point.ts || point.value === undefined) continue;
+        
+        try {
+          // Convert ThingsBoard timestamp to MySQL datetime
+          const logTime = new Date(point.ts).toISOString().slice(0, 19).replace('T', ' ');
+          
+          // Prepare the data for insertion
+          const telemetryData = {
+            tb_device_id: deviceId,
+            log_time: logTime,
+            DeviceId: key === 'DeviceId' ? point.value : null,
+            Id: key === 'ID' ? point.value : null,
+            CSQ: key === 'CSQ' ? point.value : null,
+            CUR: key === 'CUR' ? point.value : null,
+            VBUS: key === 'VBUS' ? point.value : null,
+            SPD: key === 'SPD' ? point.value : null,
+            RPM: key === 'RPM' ? point.value : null,
+            POS: key === 'POS' ? point.value : null
+          };
+          
+          // Insert with ON DUPLICATE KEY UPDATE to handle collisions
+          await db.execute(`
+            INSERT INTO device_logs (tb_device_id, log_time, DeviceId, Id, CSQ, CUR, VBUS, SPD, RPM, POS)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+              DeviceId = IFNULL(VALUES(DeviceId), DeviceId),
+              Id = IFNULL(VALUES(Id), Id),
+              CSQ = IFNULL(VALUES(CSQ), CSQ),
+              CUR = IFNULL(VALUES(CUR), CUR),
+              VBUS = IFNULL(VALUES(VBUS), VBUS),
+              SPD = IFNULL(VALUES(SPD), SPD),
+              RPM = IFNULL(VALUES(RPM), RPM),
+              POS = IFNULL(VALUES(POS), POS)
+          `, [
+            telemetryData.tb_device_id,
+            telemetryData.log_time,
+            telemetryData.DeviceId,
+            telemetryData.Id,
+            telemetryData.CSQ,
+            telemetryData.CUR,
+            telemetryData.VBUS,
+            telemetryData.SPD,
+            telemetryData.RPM,
+            telemetryData.POS
+          ]);
+          console.log(`Saving ${key}=${point.value} at ${new Date(point.ts).toISOString()}`);
+
+          savedCount++;
+        } catch (err) {
+          // Skip duplicate or invalid records
+          if (!err.message.includes('Duplicate entry')) {
+            console.error(`❌ Error saving telemetry point for ${deviceId}:`, err.message);
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.error(`❌ Error processing telemetry history for device ${deviceId}:`, err.message);
+  }
+  
+  return savedCount;
+}
+
+// Main device synchronization function
+async function handleDeviceSync(deviceId) {
+  try {
+    const lastSaved = await getLastSavedTimestamp(deviceId);
+    const now = Date.now();
+    
+    if (!lastSaved) {
+      // Case 3: New Device → fetch 30 days
+      console.log(`🆕 New device ${deviceId}, backfilling 30 days...`);
+      const thirtyDaysAgo = now - (30 * 24 * 60 * 60 * 1000);
+      await fetchHistory(deviceId, thirtyDaysAgo, now, 'daily');
+    } else if (now - lastSaved > 1 * 60 * 1000) {
+      // Case 2: Downtime gap (more than 1 minute)
+      console.log(`🔄 Gap detected for ${deviceId}, syncing from ${new Date(lastSaved).toISOString()} → now`);
+      await fetchHistory(deviceId, lastSaved + 1, now, 'chunked');
+    } else {
+      // Case 1: Healthy WebSocket (within 1 minute)
+      console.log(`✅ Device ${deviceId} healthy, WebSocket will keep data up to date`);
+    }
+  } catch (err) {
+    console.error(`❌ Device sync failed for ${deviceId}:`, err.message);
+  }
+}
+
+// Sync all devices on server startup
+async function syncAllDevices() {
+  try {
+    console.log('🔄 Starting device synchronization on server startup...');
+    const [devices] = await db.execute('SELECT tb_device_id FROM devices');
+    
+    for (const device of devices) {
+      await handleDeviceSync(device.tb_device_id);
+      // Small delay between devices to avoid overwhelming ThingsBoard
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    
+    console.log('✅ Device synchronization completed');
+  } catch (err) {
+    console.error('❌ Error during device synchronization:', err.message);
+  }
+}
+
+// Periodic sync check for gaps (runs every 10 minutes)
+setInterval(async () => {
+  try {
+    console.log('🔄 Running periodic device sync check...');
+    const [devices] = await db.execute('SELECT tb_device_id FROM devices');
+    
+    for (const device of devices) {
+      const lastSaved = await getLastSavedTimestamp(device.tb_device_id);
+      const now = Date.now();
+      
+      // Check for gaps larger than 10 minutes
+      if (lastSaved && now - lastSaved > 10 * 60 * 1000) {
+        console.log(`🔄 Periodic sync: Gap detected for ${device.tb_device_id}`);
+        await handleDeviceSync(device.tb_device_id);
+      }
+    }
+  } catch (err) {
+    console.error('❌ Error during periodic sync check:', err.message);
+  }
+}, 10 * 60 * 1000); // Every 10 minutes
+
 // ---------------- START SERVER -------------------
 app.listen(PORT, config.server.host, () => {
   console.log(`🚀 EMS Backend Server Started!`);
@@ -1235,6 +1494,11 @@ app.listen(PORT, config.server.host, () => {
   console.log(`🌐 Network Access: http://192.168.1.40:${PORT}`);
   console.log(`📊 Database: ${config.database.host}:${config.database.port}/${config.database.database}`);
   console.log(`🔧 Server listening on: ${config.server.host}:${PORT}`);
+  
+  // Start device synchronization after server startup (with delay to ensure everything is ready)
+  setTimeout(() => {
+    syncAllDevices();
+  }, 5000); // 5 second delay
   console.log(`✅ Ready to accept connections from localhost and network devices`);
 });
 
@@ -1373,6 +1637,7 @@ const fetchAndSaveTelemetry = async () => {
     const backoff = Math.min(MAX_BACKOFF_MS, Math.pow(2, reconnectAttempt) * 1000);
     console.log(`⏳ TB WS reconnect in ${Math.round(backoff / 1000)}s...`);
     setTimeout(connectWebSocket, backoff);
+    // console.log("reconnectAttempt",reconnectAttempt);
   }
 
   async function connectWebSocket() {
@@ -1613,6 +1878,7 @@ const fetchAndSaveTelemetry = async () => {
   connectWebSocket();
 })();
 
+
     // Now, loop through your DB devices (not deviceInfos)
     let anyActive = false;
     let savedAt = null;
@@ -1753,7 +2019,7 @@ app.get('/api/logs/download-selected', async (req, res) => {
           LEFT JOIN user_devices ud ON d.tb_device_id = ud.tb_device_id
           LEFT JOIN users u ON ud.user_id = u.id
           WHERE d.tb_device_id = ? AND d.log_time BETWEEN ? AND ?
-          ORDER BY d.log_time
+          ORDER BY d.log_time DESC
         `, [tb_device_id, from, to]);
         
         if (!rows.length) {
@@ -1843,7 +2109,7 @@ app.get('/api/logs/download-selected', async (req, res) => {
         LEFT JOIN user_devices ud ON d.tb_device_id = ud.tb_device_id
         LEFT JOIN users u ON ud.user_id = u.id
         WHERE d.tb_device_id = ? AND d.log_time BETWEEN ? AND ?
-        ORDER BY d.log_time
+        ORDER BY d.log_time DESC
       `, [tb_device_id, from, to]);
       
       if (!rows.length) {
@@ -1951,7 +2217,7 @@ app.get('/api/logs/download-all', async (req, res) => {
   }
   try {
     const [rows] = await db.execute(
-      `SELECT * FROM device_logs WHERE log_time BETWEEN ? AND ? ORDER BY tb_device_id, log_time`,
+      `SELECT * FROM device_logs WHERE log_time BETWEEN ? AND ? ORDER BY  tb_device_id, log_time DESC`,
       [from, to]
     );
     // --- PDF Generation ---
@@ -2794,8 +3060,6 @@ app.post('/api/auth/forgot-password', async (req, res) => {
     return res.status(500).json({ success: false, error: 'An error occurred while processing your request.' });
   }
 });
-
-
 
 
 // Submit new password
