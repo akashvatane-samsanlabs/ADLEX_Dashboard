@@ -82,34 +82,43 @@ async function loadDeviceAndTelemetry(tb_device_id) {
       method: 'POST', 
       headers: { 'x-user-role': 'admin' } 
     });
+
     if (!res.ok) throw new Error('Failed to sync telemetry');
+
     const device = await res.json();
-    
+
+    // Helper to safely show values
+    const safeValue = (val, scale = 1, fixed = 2) => {
+      const num = parseFloat(val);
+      if (isNaN(num)) return 'NA';
+      return scale !== 1 ? (num / scale).toFixed(fixed) : num;
+    };
+
     // Update device card fields
     document.getElementById('deviceIdValue').textContent = device.DeviceId || '-';
     document.getElementById('deviceMac').textContent = device.MacAddress || '-';
     document.getElementById('deviceSerial').textContent = device.SerialNum || '-';
     document.getElementById('deviceLocation').textContent = device.Location || '-';
     document.getElementById('deviceStatus').textContent = device.active === true ? 'Active' : 'Inactive';
-    
-    // Update last upload time with date
+
+    // Update last upload time
     if (device.log_time) {
       const t = new Date(device.log_time);
-      const dateStr = t.getFullYear() + '-' + String(t.getMonth()+1).padStart(2,'0') + '-' + String(t.getDate()).padStart(2,'0');
+      const dateStr = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
       const timeStr = t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       document.getElementById('deviceLastUpload').textContent = `${dateStr} ${timeStr}`;
     } else {
       document.getElementById('deviceLastUpload').textContent = 'NA';
     }
-    
-    // Update stats grid
-    document.getElementById('stat-DCBus').textContent = device.VBUS || 'NA';
-    document.getElementById('stat-Current').textContent = device.CUR || 'NA';
-    document.getElementById('stat-Speed').textContent = device.SPD || 'NA';
-    document.getElementById('stat-Rpm').textContent = device.RPM || 'NA';
-    document.getElementById('stat-Position').textContent = device.POS || 'NA';
-    document.getElementById('stat-Floor').textContent = device.CFL || 'NA';
-    
+
+    // Update stats grid with scaling
+    document.getElementById('stat-DCBus').textContent   = safeValue(device.VBUS, 10); // divide by 10
+    document.getElementById('stat-Current').textContent = safeValue(device.CUR);  // example: divide by 10
+    document.getElementById('stat-Speed').textContent   = safeValue(device.SPD);
+    document.getElementById('stat-Rpm').textContent     = safeValue(device.RPM);
+    document.getElementById('stat-Position').textContent= safeValue(device.POS);
+    document.getElementById('stat-Floor').textContent   = safeValue(device.CFL, 1, 0); // no decimals
+
   } catch (e) {
     console.error('Error loading device and telemetry:', e);
   }
@@ -156,7 +165,7 @@ window.addEventListener('DOMContentLoaded', async function() {
     } catch (e) {
       console.error('❌ Error in auto-sync:', e.message);
     }
-  }, 10000); // 60000ms = 1 minute
+  }, 1000); // 60000ms = 1 minute
 });
 
 // --- Drag-and-drop functionality for stats grid ---
