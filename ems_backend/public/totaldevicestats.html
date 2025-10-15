@@ -7,6 +7,13 @@
 <!-- <link href="https://fonts.googleapis.com/css?family=Inter:400,600&display=swap" rel="stylesheet" /> -->
 <link rel="stylesheet" href="css/style.css" />
 <link rel="stylesheet" href="css/stats.css" />
+<style>
+  .icon{
+    width: 12px;
+    height: 12px;
+    margin-right: 5px;
+  }
+</style>
 </head>
 <body class="dashboard-body">
   <main class="main-content">
@@ -39,12 +46,12 @@
     <iframe src="https://maps.google.com/maps?q=Samsan%20Technische%20Labs%20Pvt%20Ltd%20(Kothrud)&t=&z=15&ie=UTF8&iwloc=&output=embed"></iframe>
   </div> -->
   <div class="stats-grid">
-    <div class="stat-item"><div class="stat-icon">⚡</div><div class="stat-label">DC Bus (Volts)</div><div class="stat-value" id="stat-DCBus">-</div></div>
-    <div class="stat-item"><div class="stat-icon">⚡</div><div class="stat-label">Current (Amps)</div><div class="stat-value" id="stat-Current">-</div></div>
-    <div class="stat-item"><div class="stat-icon">🕒</div><div class="stat-label">Speed (m/s)</div><div class="stat-value" id="stat-Speed">-</div></div>
-    <div class="stat-item"><div class="stat-icon">📅</div><div class="stat-label">RPM (Rev/min)</div><div class="stat-value" id="stat-Rpm">-</div></div>
-    <div class="stat-item"><div class="stat-icon">🚨</div><div class="stat-label">Position (m)</div><div class="stat-value" id="stat-Position">-</div></div>
-    <div class="stat-item"><div class="stat-icon">🚨</div><div class="stat-label">Current Floor</div><div class="stat-value" id="stat-Floor">-</div></div>
+    <div class="stat-item"><div class="stat-icon"><img src="../assets/volt.svg" class="icon"></div><div class="stat-label">DC Bus (Volts)</div><div class="stat-value" id="stat-DCBus">-</div></div>
+    <div class="stat-item"><div class="stat-icon"><img src="../assets/volt.svg" class="icon"></div><div class="stat-label">Current (Amps)</div><div class="stat-value" id="stat-Current">-</div></div>
+    <div class="stat-item"><div class="stat-icon"><img src="../assets/time.svg" class="icon"></div><div class="stat-label">Speed (m/s)</div><div class="stat-value" id="stat-Speed">-</div></div>
+    <div class="stat-item"><div class="stat-icon"><img src="../assets/gear.svg" class="icon"></div><div class="stat-label">RPM (Rev/min)</div><div class="stat-value" id="stat-Rpm">-</div></div>
+    <div class="stat-item"><div class="stat-icon"><img src="../assets/position.svg" class="icon"></div><div class="stat-label">Position (m)</div><div class="stat-value" id="stat-Position">-</div></div>
+    <div class="stat-item"><div class="stat-icon"><img src="../assets/position.svg" class="icon"></div><div class="stat-label">Current Floor</div><div class="stat-value" id="stat-Floor">-</div></div>
   </div>
 </div>
 <script src="js/auth.js"></script>

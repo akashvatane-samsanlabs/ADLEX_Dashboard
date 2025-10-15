@@ -9,18 +9,22 @@
 </head>
 
 <body class="login-body">
+  
   <div class="elevator-container">
     <div class="door left-door"></div>
     <div class="door right-door"></div>
       <div class="login-container">
         <h2>Login</h2>
       
-        <form id="loginForm">
-          <input type="text" id="usernameInput" name="username" placeholder="Username" required maxlength="15"/>
+        <form class="loginForm" id="loginForm">
+          <label for="usernameInput">Username</label>
+          <input type="text" id="usernameInput" name="username" placeholder="Enter valid userId" required maxlength="15"/>
           <!-- <div id="usernameInput-error" class="error-message"></div> -->
           
+
+        <label for="passwordInput">Password</label>
           <div class="password-wrapper">
-            <input type="password" id="passwordInput" name="password" placeholder="Password" required maxlength="16"/>
+            <input type="password" id="passwordInput" name="password" placeholder="Enter valid password" required maxlength="16"/>
             <button type="button" id="togglePassword" class="toggle-password-icon" tabindex="-1" aria-label="Show/Hide Password">
               <!-- Eye SVG (default) -->
               <svg id="eyeOpen" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M1.5 12s4.5-7.5 10.5-7.5S22.5 12 22.5 12s-4.5 7.5-10.5 7.5S1.5 12 1.5 12z"/><circle cx="12" cy="12" r="3.5" stroke="currentColor" stroke-width="2"/></svg>
@@ -31,7 +35,7 @@
           
           <div class="form-footer">
             <a href="forgot-password.html" class="forgot-link">Forgot Password?</a>
-            <button type="submit">Login</button>
+            <button type="submit">Submit</button>
           </div>
         </form>
       

@@ -1,3 +1,11 @@
+<style>
+  .icon{
+    width: 12px;
+    height: 12px;
+    margin-right: 5px;
+  }
+</style>
+
 <!-- Sidebar for normal users/admins -->
 <aside class="sidebar" id="sidebar-normal" style="display:none;">
   <button class="sidebar-arrow" id="sidebarToggle" aria-label="Toggle sidebar">
@@ -7,13 +15,13 @@
     </svg>
   </button>
   <ul>
-    <li class="nav-link" data-page="users.html"><span>📍</span><span>Location</span></li>
-    <li class="nav-link" data-page="supervisors.html"><span>🧑‍💼</span><span>User</span></li>
-    <li class="nav-link" data-page="devices.html"><span>💻</span><span>Devices</span></li>
-    <li class="nav-link" data-page="logs.html"><span>📜</span><span>Logs</span></li>
-    <li class="nav-link" data-page="support.html"><span>🆘</span><span>Support Center</span></li>
+    <li class="nav-link" data-page="users.html"><span><img src="../assets/building.svg" class="icon"></span><span>Location</span></li>
+    <li class="nav-link" data-page="supervisors.html"><span><img src="../assets/users.svg" class="icon"></span><span>User</span></li>
+    <li class="nav-link" data-page="devices.html"><span><img src="../assets/device.svg" class="icon"></span><span>Devices</span></li>
+    <li class="nav-link" data-page="logs.html"><span><img src="../assets/logs.svg" class="icon"></span><span>Logs</span></li>
+    <li class="nav-link" data-page="support.html"><span><img src="../assets/support.svg" class="icon"></span><span>Support Center</span></li>
   </ul>
-  <div class="logout-link" onclick="logout()"><span>🚪</span><span>Logout</span></div>
+  <div class="logout-link" onclick="logout()"><span><img src="../assets/logout.svg" class="icon"></span><span>Logout</span></div>
 </aside>
 
 <!-- Sidebar for supervisors (read-only) -->
@@ -25,11 +33,11 @@
     </svg>
   </button>
   <ul>
-    <li class="nav-link" data-page="super_device_overview.html"><span>📍</span><span>My Locations</span></li>
-    <li class="nav-link" data-page="logs.html"><span>📜</span><span>Logs</span></li>
-    <li class="nav-link" data-page="support.html"><span>🆘</span><span>Support Center</span></li>
+    <li class="nav-link" data-page="super_device_overview.html"><span><img src="../assets/building.svg" class="icon"></span><span>My Locations</span></li>
+    <li class="nav-link" data-page="logs.html"><span><img src="../assets/logs.svg" class="icon"></span><span>Logs</span></li>
+    <li class="nav-link" data-page="support.html"><span><img src="../assets/support.svg" class="icon"></span><span>Support Center</span></li>
   </ul>
-  <div class="logout-link" onclick="logout()"><span>🚪</span><span>Logout</span></div>
+  <div class="logout-link" onclick="logout()"><span><img src="../assets/logout.svg" class="icon"></span><span>Logout</span></div>
 </aside>
 
 <!-- Sidebar for superadmin -->
@@ -41,12 +49,12 @@
     </svg>
   </button>
   <ul>
-    <li class="nav-link" data-page="superadmin-dashboard.html"><span>📊</span><span>Dashboard</span></li>
-    <li class="nav-link" data-page="users.html"><span>📍</span><span>Location Management</span></li>
-    <li class="nav-link" data-page="supervisors.html"><span>🧑‍💼</span><span>User Management</span></li>
-    <li class="nav-link" data-page="devices.html"><span>💻</span><span>Device Management</span></li>
-    <li class="nav-link" data-page="logs.html"><span>📜</span><span>System Logs</span></li>
-    <li class="nav-link" data-page="support.html"><span>🆘</span><span>Support Center</span></li>
+    <li class="nav-link" data-page="superadmin-dashboard.html"><span><img src="../assets/house.svg" class="icon"></span><span>Dashboard</span></li>
+    <li class="nav-link" data-page="users.html"><span><img src="../assets/building.svg" class="icon"></span><span>Location Management</span></li>
+    <li class="nav-link" data-page="supervisors.html"><span><img src="../assets/users.svg" class="icon"></span><span>User Management</span></li>
+    <li class="nav-link" data-page="devices.html"><span><img src="../assets/device.svg" class="icon"></span><span>Device Management</span></li>
+    <li class="nav-link" data-page="logs.html"><span><img src="../assets/logs.svg" class="icon"></span><span>System Logs</span></li>
+    <li class="nav-link" data-page="support.html"><span><img src="../assets/support.svg" class="icon"></span><span>Support Center</span></li>
   </ul>
-  <div class="logout-link" onclick="logout()"><span>🚪</span><span>Logout</span></div>
+  <div class="logout-link" onclick="logout()"><span><img src="../assets/logout.svg" class="icon"></span><span>Logout</span></div>
 </aside>
