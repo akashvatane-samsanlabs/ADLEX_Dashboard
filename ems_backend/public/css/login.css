@@ -4,7 +4,7 @@
 /* ...existing styles... */
 
 .login-body {
-  background: url('../assets/bg.jpg') no-repeat center center fixed ;
+  /* background: url('../assets/bg.jpg') no-repeat center center fixed ; */
   background-size: cover;
   display: flex;
   align-items: center;
@@ -47,7 +47,7 @@ form input[type="password"] {
   margin-bottom: 10px;
   margin-top: 0px ;
   border-radius: 8px;
-  border: 1px solid #ccc;
+  border: 1px solid #000000;
   font-size: 1em;
   width: 100%;
   box-sizing: border-box;
@@ -69,7 +69,7 @@ form button:hover {
 .loginForm label {
   display:flex;
   justify-content: left;
-  color:white;
+  color:rgb(0, 0, 0);
 }
 
 /* Button + Forgot Password container */
@@ -83,7 +83,7 @@ form button:hover {
 .forgot-link {
   font-size: 0.9em;
   /* color: #007bff; */
-  color: white;
+  color: rgb(0, 0, 0);
   text-decoration: none;
 }
 .forgot-link:hover {

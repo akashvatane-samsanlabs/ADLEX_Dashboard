@@ -1406,13 +1406,13 @@ async function saveTelemetryHistoryToDB(deviceId, tbData) {
             telemetryData.RPM,
             telemetryData.POS
           ]);
-          console.log(`Saving ${key}=${point.value} at ${new Date(point.ts).toISOString()}`);
+          // console.log(`Saving ${key}=${point.value} at ${new Date(point.ts).toISOString()}`);
 
           savedCount++;
         } catch (err) {
           // Skip duplicate or invalid records
           if (!err.message.includes('Duplicate entry')) {
-            console.error(`❌ Error saving telemetry point for ${deviceId}:`, err.message);
+            // console.error(`❌ Error saving telemetry point for ${deviceId}:`, err.message);
           }
         }
       }
@@ -1437,7 +1437,7 @@ async function handleDeviceSync(deviceId) {
       await fetchHistory(deviceId, thirtyDaysAgo, now, 'daily');
     } else if (now - lastSaved > 1 * 60 * 1000) {
       // Case 2: Downtime gap (more than 1 minute)
-      console.log(`🔄 Gap detected for ${deviceId}, syncing from ${new Date(lastSaved).toISOString()} → now`);
+      // console.log(`🔄 Gap detected for ${deviceId}, syncing from ${new Date(lastSaved).toISOString()} → now`);
       await fetchHistory(deviceId, lastSaved + 1, now, 'chunked');
     } else {
       // Case 1: Healthy WebSocket (within 1 minute)
@@ -1644,7 +1644,7 @@ const fetchAndSaveTelemetry = async () => {
     try {
       const token = await getThingsBoardToken();
       const wsUrl = `${TB_BASE_URL.replace('https', 'wss')}/api/ws/plugins/telemetry?token=${encodeURIComponent(token)}`;
-      console.log('🔌 Connecting to ThingsBoard WebSocket...');
+      // console.log('🔌 Connecting to ThingsBoard WebSocket...');
       ws = new WebSocket(wsUrl);
 
       // Map subscription id -> deviceId for routing incoming messages
@@ -1657,7 +1657,7 @@ const fetchAndSaveTelemetry = async () => {
       const backtick = (id) => `\`${id}\``;
 
       ws.on('open', async () => {
-        console.log('🟢 ThingsBoard WebSocket connected');
+        // console.log('🟢 ThingsBoard WebSocket connected');
         reconnectAttempt = 0;
         try {
           const devices = await fetchAllDeviceInfosForWs();
@@ -1694,7 +1694,7 @@ const fetchAndSaveTelemetry = async () => {
 
           const subscriptionCmd = { tsSubCmds, historyCmds: [], attrSubCmds: [] };
           ws.send(JSON.stringify(subscriptionCmd));
-          console.log(`📡 Subscribed to latest telemetry for ${tsSubCmds.length} devices`);
+          // console.log(`📡 Subscribed to latest telemetry for ${tsSubCmds.length} devices`);
         } catch (err) {
           console.error('❌ Error during TB WS subscription setup:', err.message);
         }
@@ -1798,7 +1798,7 @@ const fetchAndSaveTelemetry = async () => {
                    ON DUPLICATE KEY UPDATE ${updateClause}`,
                   insertValues
                 );
-                console.log(`⚡ WS upsert for device ${deviceId}: ${filteredKeys.length} keys`);
+                // console.log(`⚡ WS upsert for device ${deviceId}: ${filteredKeys.length} keys`);
               } catch (e) {
                 console.error('❌ DB upsert error (WS case 1):', e.message);
               }
@@ -1846,7 +1846,7 @@ const fetchAndSaveTelemetry = async () => {
                    ON DUPLICATE KEY UPDATE ${updateClause}`,
                   insertValues
                 );
-                console.log(`⚡ WS upsert for device ${deviceId}: ${filteredKeys.length} keys`);
+                // console.log(`⚡ WS upsert for device ${deviceId}: ${filteredKeys.length} keys`);
               } catch (e) {
                 console.error('❌ DB upsert error (WS case 2):', e.message);
               }
@@ -1887,9 +1887,9 @@ const fetchAndSaveTelemetry = async () => {
       const tb_device_id = device.tb_device_id;
       const DeviceId = device.DeviceId || null;
       const isActive = activeMap[tb_device_id];
-      console.log(`Device ${tb_device_id} active status:`, isActive);
+      // console.log(`Device ${tb_device_id} active status:`, isActive);
       if (!isActive) {
-        console.log('Device Inactive');
+        // console.log('Device Inactive');
         continue; // Skip saving telemetry for inactive devices
       }
       const telemetryRes = await axios.get(
@@ -1907,12 +1907,12 @@ const fetchAndSaveTelemetry = async () => {
       savedId = tb_device_id;
     }
     if (anyActive) {
-      console.log(`✅ Telemetry saved at ${savedAt} for ID = '${savedId}'`);
+      // console.log(`✅ Telemetry saved at ${savedAt} for ID = '${savedId}'`);
     } else {
-      console.log('All devices inactive');
+      // console.log('All devices inactive');
     }
   } catch (err) {
-    console.error('❌ Error saving telemetry:', err.message);
+    // console.error('❌ Error saving telemetry:', err.message);
   }
 };
 
